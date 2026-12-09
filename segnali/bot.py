@@ -1,7 +1,7 @@
 """Bot Telegram: segnali live Over 0.5 primo tempo (API-Football)."""
-import json, os, time, urllib.request, urllib.parse
+import json, os, time, urllib.request, urllib.parse, urllib.error
 
-KEY = os.environ["API_KEY"]; TOKEN = os.environ["TG_TOKEN"]; CHAT = os.environ["TG_CHAT"]
+KEY = os.getenv("API_KEY", ""); TOKEN = os.getenv("TG_TOKEN", ""); CHAT = os.getenv("TG_CHAT", "")
 THR = float(os.getenv("SOGLIA") or 60)        # soglia indice di pressione 0-100
 MIN_ODD = float(os.getenv("QUOTA_MIN") or 1.6)  # quota minima Over 0.5 PT
 DA, A = int(os.getenv("DAL_MINUTO") or 15), int(os.getenv("AL_MINUTO") or 38)
@@ -25,10 +25,21 @@ def api(path):
         raise RuntimeError(str(err))
     return j.get("response") or []
 
-def tg(testo):
-    data = urllib.parse.urlencode({"chat_id": CHAT, "text": testo, "parse_mode": "HTML", "disable_web_page_preview": "true"}).encode()
-    try: urllib.request.urlopen(f"https://api.telegram.org/bot{TOKEN}/sendMessage", data, timeout=20)
-    except Exception as e: print("Telegram:", e)
+def tg(testo, obbligatorio=False):
+    data = urllib.parse.urlencode({"chat_id": CHAT.strip(), "text": testo, "parse_mode": "HTML", "disable_web_page_preview": "true"}).encode()
+    try:
+        urllib.request.urlopen(f"https://api.telegram.org/bot{TOKEN.strip()}/sendMessage", data, timeout=20)
+        return True
+    except urllib.error.HTTPError as e:
+        motivo = e.read().decode(errors="ignore")
+    except Exception as e:
+        motivo = str(e)
+    print("ERRORE TELEGRAM:", motivo, flush=True)
+    if obbligatorio:
+        if "Unauthorized" in motivo or "Not Found" in motivo: print(">> Il secret TG_TOKEN e' sbagliato.")
+        elif "chat not found" in motivo: print(">> Il secret TG_CHAT e' sbagliato, oppure non hai premuto Avvia nella chat del bot.")
+        raise SystemExit(1)
+    return False
 
 def n(v):
     try: return float(str(v or 0).replace("%", ""))
@@ -60,7 +71,11 @@ def quota(fid):
 def main():
     inviati, attesa = set(), {}
     fine = time.time() + DURATA * 60
-    tg(f"🟢 Scanner Over 0.5 PT avviato per {DURATA} minuti (soglia {THR:g}, quota min {MIN_ODD:g}).")
+    if not KEY.strip(): print("ERRORE: manca il secret API_KEY"); raise SystemExit(1)
+    if not TOKEN.strip(): print("ERRORE: manca il secret TG_TOKEN"); raise SystemExit(1)
+    if not CHAT.strip(): print("ERRORE: manca il secret TG_CHAT"); raise SystemExit(1)
+    tg(f"🟢 Scanner Over 0.5 PT avviato per {DURATA} minuti (soglia {THR:g}, quota min {MIN_ODD:g}).", obbligatorio=True)
+    print("Messaggio di avvio inviato su Telegram.", flush=True)
     while time.time() < fine:
         if rimaste is not None and rimaste <= RISERVA:
             tg("⚠️ Richieste API-Football quasi finite per oggi: scanner fermato."); return

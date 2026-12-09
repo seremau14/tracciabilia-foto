@@ -20,6 +20,7 @@ jobs:
           python-version: "3.12"
       - run: python segnali/bot.py
         env:
+          PYTHONUNBUFFERED: "1"
           API_KEY: ${{ secrets.API_KEY }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
