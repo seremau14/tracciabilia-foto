@@ -1,5 +1,5 @@
 """Bot Telegram: segnali live Over 0.5 primo tempo (API-Football)."""
-import json, os, time, urllib.request, urllib.parse, urllib.error
+import csv, datetime, json, os, time, urllib.request, urllib.parse, urllib.error
 
 KEY = os.getenv("API_KEY", ""); TOKEN = os.getenv("TG_TOKEN", ""); CHAT = os.getenv("TG_CHAT", "")
 THR = float(os.getenv("SOGLIA") or 60)        # soglia indice di pressione 0-100
@@ -68,6 +68,54 @@ def quota(fid):
                     return n(v.get("odd"))
     return None
 
+STORICO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storico.csv")
+CAMPI = ["id", "data", "ora", "partita", "lega", "minuto", "pressione", "quota", "esito"]
+
+def ora_it():
+    # ora italiana (UTC+1, UTC+2 in estate)
+    utc = datetime.datetime.now(datetime.timezone.utc)
+    anno = utc.year
+    inizio = max(datetime.datetime(anno, 3, d, 1, tzinfo=datetime.timezone.utc) for d in range(25, 32) if datetime.date(anno, 3, d).weekday() == 6)
+    fine = max(datetime.datetime(anno, 10, d, 1, tzinfo=datetime.timezone.utc) for d in range(25, 32) if datetime.date(anno, 10, d).weekday() == 6)
+    return utc + datetime.timedelta(hours=2 if inizio <= utc < fine else 1)
+
+def carica():
+    if not os.path.exists(STORICO): return []
+    with open(STORICO, newline="", encoding="utf-8") as f: return list(csv.DictReader(f))
+
+def salva(righe):
+    with open(STORICO, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CAMPI); w.writeheader(); w.writerows(righe)
+
+def aggiorna_esito(fid, esito):
+    righe = carica()
+    for r in righe:
+        if r["id"] == str(fid) and r["esito"] == "in corso": r["esito"] = esito
+    salva(righe)
+
+def blocco(righe, titolo):
+    v = sum(r["esito"] == "vinto" for r in righe); p = sum(r["esito"] == "perso" for r in righe)
+    if v + p == 0: return f"<b>{titolo}</b>: nessun segnale concluso"
+    utile = 0.0; con_quota = 0
+    for r in righe:
+        if r["esito"] not in ("vinto", "perso"): continue
+        try: q = float(r["quota"])
+        except ValueError: continue
+        con_quota += 1; utile += (q - 1) if r["esito"] == "vinto" else -1
+    t = f"<b>{titolo}</b>: ✅ {v} · ❌ {p} · {round(v / (v + p) * 100)}%"
+    if con_quota: t += f" · utile {utile:+.2f} € ({con_quota} con quota, 1 € a segnale)"
+    return t
+
+def report():
+    righe = carica()
+    oggi = ora_it().date()
+    sett = [r for r in righe if (oggi - datetime.date.fromisoformat(r["data"])).days < 7]
+    mese = [r for r in righe if r["data"][:7] == oggi.isoformat()[:7]]
+    di_oggi = [r for r in righe if r["data"] == oggi.isoformat()]
+    righe_oggi = "\n".join(f"{'✅' if r['esito']=='vinto' else '❌' if r['esito']=='perso' else '⏳'} {r['partita']} ({r['minuto']}', q. {r['quota'] or 'n.d.'})" for r in di_oggi)
+    tg("📊 <b>REPORT SEGNALI OVER 0.5 PT</b>\n\n" + "\n".join([blocco(di_oggi, "Oggi"), blocco(sett, "Ultimi 7 giorni"), blocco(mese, "Questo mese"), blocco(righe, "Totale")])
+       + (f"\n\n<b>Segnali di oggi</b>\n{righe_oggi}" if righe_oggi else ""))
+
 def main():
     inviati, attesa = set(), {}
     fine = time.time() + DURATA * 60
@@ -78,7 +126,7 @@ def main():
     print("Messaggio di avvio inviato su Telegram.", flush=True)
     while time.time() < fine:
         if rimaste is not None and rimaste <= RISERVA:
-            tg("⚠️ Richieste API-Football quasi finite per oggi: scanner fermato."); return
+            tg("⚠️ Richieste API-Football quasi finite per oggi: scanner fermato."); chiudi(attesa); return
         try:
             live = api("fixtures?live=all")
         except Exception as e:
@@ -90,9 +138,9 @@ def main():
             if not f: continue
             st, gol = f["fixture"]["status"]["short"], (f["goals"]["home"] or 0) + (f["goals"]["away"] or 0)
             if gol > 0 and st in ("1H", "HT"):
-                tg(f"✅ <b>VINTO</b> · {info}"); del attesa[fid]
+                tg(f"✅ <b>VINTO</b> · {info}"); aggiorna_esito(fid, "vinto"); del attesa[fid]
             elif st in ("HT", "2H"):
-                tg(f"❌ <b>Perso</b> (0-0 al 45') · {info}"); del attesa[fid]
+                tg(f"❌ <b>Perso</b> (0-0 al 45') · {info}"); aggiorna_esito(fid, "perso"); del attesa[fid]
         cand = [f for f in live if f["fixture"]["status"]["short"] == "1H"
                 and (f["goals"]["home"] or 0) + (f["goals"]["away"] or 0) == 0
                 and DA <= (f["fixture"]["status"]["elapsed"] or 0) <= A
@@ -114,9 +162,27 @@ def main():
                f"🔥 Pressione <b>{idx}/100</b>\n💰 Quota: <b>{q if q else 'n.d.'}</b>\n\n"
                f"Tiri {t['tiri']:.0f} · In porta {t['porta']:.0f} · In area {t['area']:.0f} · Corner {t['corner']:.0f} · xG {t['xg']:.2f}")
             inviati.add(fid); attesa[fid] = f"{casa} - {ospiti}"
+            adesso = ora_it()
+            salva(carica() + [dict(id=fid, data=adesso.date().isoformat(), ora=adesso.strftime("%H:%M"), partita=f"{casa} - {ospiti}",
+                                   lega=lega, minuto=minuto, pressione=idx, quota=q if q else "", esito="in corso")])
         print(time.strftime("%H:%M"), f"live {len(live)}, candidate {len(cand)}, richieste rimaste {rimaste}")
         time.sleep(OGNI)
+    chiudi(attesa)
+
+def chiudi(attesa):
+    # segnali ancora aperti: ultimo controllo sull'esito
+    if attesa and (rimaste is None or rimaste > 1):
+        try:
+            for f in api("fixtures?ids=" + "-".join(str(i) for i in list(attesa)[:20])):
+                fid = f["fixture"]["id"]; gol_pt = (f.get("score") or {}).get("halftime") or {}
+                tot = (gol_pt.get("home") or 0) + (gol_pt.get("away") or 0)
+                if gol_pt.get("home") is not None:
+                    aggiorna_esito(fid, "vinto" if tot > 0 else "perso")
+                    tg(("✅ <b>VINTO</b> · " if tot > 0 else "❌ <b>Perso</b> (0-0 al 45') · ") + attesa.pop(fid))
+        except Exception as e: print("Errore verifica esiti:", e)
+    report()
     tg("🔴 Scanner Over 0.5 PT terminato.")
 
 if __name__ == "__main__":
-    main()
+    if (os.getenv("SOLO_REPORT") or "").lower() in ("si", "sì", "true", "1"): report()
+    else: main()

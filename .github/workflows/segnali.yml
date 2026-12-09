@@ -5,9 +5,14 @@ on:
       durata:
         description: "Durata in minuti"
         default: "90"
+      solo_report:
+        description: "Manda solo il report (si/no)"
+        default: "no"
   schedule:
     - cron: "55 13 * * *"   # 14:55 ora italiana (in inverno)
     - cron: "40 19 * * *"   # 20:40 ora italiana (in inverno)
+permissions:
+  contents: write
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -24,8 +29,18 @@ jobs:
           API_KEY: ${{ secrets.API_KEY }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
+          SOLO_REPORT: ${{ github.event.inputs.solo_report || 'no' }}
           DURATA_MINUTI: ${{ github.event.inputs.durata || '90' }}
           SOGLIA: "60"
           QUOTA_MIN: "1.6"
           OGNI_SECONDI: "180"
           MAX_PARTITE: "5"
+      - name: Salva storico
+        if: always()
+        run: |
+          git config user.name "segnali-bot"
+          git config user.email "segnali-bot@users.noreply.github.com"
+          git add segnali/storico.csv 2>/dev/null || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -m "Storico segnali aggiornato"
+          git pull --rebase origin main && git push origin HEAD:main
