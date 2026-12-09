@@ -128,6 +128,9 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--sig);outli
       <label>Chiave API-Football<small>La trovi su dashboard.api-football.com. Resta salvata solo su questo dispositivo.</small>
         <input id="sKey" type="password" autocomplete="off" placeholder="incolla qui la chiave">
       </label>
+      <label>Indirizzo ponte (Cloudflare Worker)<small>Serve perché API-Football non risponde direttamente alle pagine web. Es. https://segnali.tuonome.workers.dev</small>
+        <input id="sProxy" type="url" autocomplete="off" placeholder="https://....workers.dev">
+      </label>
       <div class="two">
         <label>Soglia pressione<small>0–100</small><input id="sThr" type="number" min="0" max="100" step="1"></label>
         <label>Quota minima<small>Over 0.5 PT</small><input id="sOdd" type="number" min="1" max="10" step="0.01"></label>
@@ -153,18 +156,19 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const DEF={mode:'demo',key:'',thr:60,minOdd:1.6,from:15,to:38,every:60,max:8,needOdd:false};
+const DEF={mode:'demo',key:'',proxy:'',thr:60,minOdd:1.6,from:15,to:38,every:60,max:8,needOdd:false};
 let S=Object.assign({},DEF,ls.get('o05_set',{}));
 let sigs=ls.get('o05_sig',[]);
 let rq=ls.get('o05_req',{d:today(),n:0}); if(rq.d!==today()) rq={d:today(),n:0};
 let timer=null,running=false,audio=null,matches=[],demo=null;
 
 function msg(t,err){$('msg').innerHTML=t?`<div class="msg${err?' err':''}">${esc(t)}</div>`:''}
-function fillForm(){$('sMode').value=S.mode;$('sKey').value=S.key;$('sThr').value=S.thr;$('sOdd').value=S.minOdd;$('sFrom').value=S.from;$('sTo').value=S.to;$('sEvery').value=S.every;$('sMax').value=S.max;$('sNeed').checked=S.needOdd}
+function fillForm(){$('sMode').value=S.mode;$('sKey').value=S.key;$('sProxy').value=S.proxy||'';$('sThr').value=S.thr;$('sOdd').value=S.minOdd;$('sFrom').value=S.from;$('sTo').value=S.to;$('sEvery').value=S.every;$('sMax').value=S.max;$('sNeed').checked=S.needOdd}
 function hdr(){$('mode').querySelector('b').textContent=S.mode==='api'?'Live API':'Demo';$('mode').classList.toggle('on',running);$('req').textContent=rq.n;$('go').textContent=running?'Ferma':'Avvia scansione';$('go').classList.toggle('stop',running)}
 
 async function api(path){
-  const r=await fetch('https://v3.football.api-sports.io/'+path,{headers:{'x-apisports-key':S.key}});
+  const base=(S.proxy||'https://v3.football.api-sports.io').replace(/\/+$/,'');
+  const r=await fetch(base+'/'+path,{headers:{'x-apisports-key':S.key}});
   rq.n++;ls.set('o05_req',rq);hdr();
   const j=await r.json();
   const e=j.errors;if(e&&(Array.isArray(e)?e.length:Object.keys(e).length)) throw new Error(Object.values(e).join(' '));
@@ -249,7 +253,7 @@ async function tick(){
     msg('');$('summary').textContent=`${r.all} partite live · ${matches.length} sullo 0-0 tra il ${S.from}' e il ${S.to}'${S.mode==='demo'?' · dati simulati':''}`;
     $('upd').textContent=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
     renderLive();
-  }catch(e){msg('Errore: '+(e.message||e)+(e instanceof TypeError?' — il browser ha bloccato la richiesta: apri l\'app da un link (es. GitHub Pages) invece che in anteprima.':''),true)}
+  }catch(e){msg('Errore: '+(e.message||e)+(e instanceof TypeError?' — la richiesta è stata bloccata: inserisci l\'indirizzo ponte (Cloudflare Worker) nelle Impostazioni.':''),true)}
 }
 
 function renderLive(){
@@ -278,7 +282,7 @@ function stop(){running=false;clearInterval(timer);hdr()}
 $('go').addEventListener('click',()=>running?stop():start());
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['live','hist','set'].forEach(id=>$(id).hidden=id!==b.dataset.t)}));
 $('f').addEventListener('submit',e=>{e.preventDefault();
-  S={mode:$('sMode').value,key:$('sKey').value.trim(),thr:+$('sThr').value||60,minOdd:+$('sOdd').value||1.6,from:+$('sFrom').value||15,to:+$('sTo').value||38,every:+$('sEvery').value||60,max:+$('sMax').value||8,needOdd:$('sNeed').checked};
+  S={mode:$('sMode').value,key:$('sKey').value.trim(),proxy:$('sProxy').value.trim(),thr:+$('sThr').value||60,minOdd:+$('sOdd').value||1.6,from:+$('sFrom').value||15,to:+$('sTo').value||38,every:+$('sEvery').value||60,max:+$('sMax').value||8,needOdd:$('sNeed').checked};
   ls.set('o05_set',S);msg('Impostazioni salvate.');if(running){stop();start()}hdr();});
 $('clr').addEventListener('click',()=>{if($('clr').dataset.ok){sigs=[];ls.set('o05_sig',sigs);renderHist();$('clr').textContent='Svuota storico';delete $('clr').dataset.ok}else{$('clr').dataset.ok=1;$('clr').textContent='Tocca di nuovo per confermare'}});
 fillForm();hdr();renderHist();
