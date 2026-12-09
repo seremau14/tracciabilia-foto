@@ -1,0 +1,30 @@
+name: Scanner Over 0.5 PT
+on:
+  workflow_dispatch:
+    inputs:
+      durata:
+        description: "Durata in minuti"
+        default: "90"
+  schedule:
+    - cron: "55 13 * * *"   # 14:55 ora italiana (in inverno)
+    - cron: "40 19 * * *"   # 20:40 ora italiana (in inverno)
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    concurrency: scanner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python segnali/bot.py
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          DURATA_MINUTI: ${{ github.event.inputs.durata || '90' }}
+          SOGLIA: "60"
+          QUOTA_MIN: "1.6"
+          OGNI_SECONDI: "180"
+          MAX_PARTITE: "5"
