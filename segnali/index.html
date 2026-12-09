@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Segnali Over 0.5 PT</title>
+<meta name="claude:search" content="App web per scommesse calcio che scansiona le partite live e segnala quelle sullo 0-0 nel primo tempo con forte pressione offensiva e quota Over 0.5 primo tempo sopra una soglia. Mostra un indice di pressione calcolato da tiri, tiri in porta, tiri in area, corner e xG, con avvisi sonori e storico dei segnali. Grafica da tabellone notturno su campo verde scuro. Simile a uno scanner o screener di segnali live per il betting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tabellone da stadio di notte, asciutto e veloce da leggere a colpo d'occhio
+   IDEA: il cartellone luminoso a bordo campo che si accende quando la partita "spinge"
+   PICTURE: la lista delle partite candidate, ognuna con barra di pressione che si riempie
+   COLOUR and TYPE: verde campo notturno, gesso bianco, giallo fluo per il segnale; Barlow Condensed + Barlow
+   LAYOUT: una colonna, titolo piccolo, scanner subito sotto, impostazioni e storico in schede */
+:root{color-scheme:light dark;--bg:light-dark(#eef3ee,#0b1a12);--pan:light-dark(#ffffff,#11261a);--ink:light-dark(#0d1f15,#e9f2ec);--mut:light-dark(#5b6e62,#8fa898);--line:light-dark(#d5e0d8,#1f3a2a);--pitch:light-dark(#1f6b3f,#1f6b3f);--sig:#e8ff3a;--sigInk:#1a1f00;--hot:light-dark(#d23a1c,#ff6a45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+button,input,select{font:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:0 max(4vw,14px) 60px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{background:var(--pitch);color:#f3fbf5;padding:18px max(4vw,14px) 14px;position:relative;overflow:hidden}
+.top::after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border:2px solid #ffffff26;border-radius:50%}
+.top .in{max-width:760px;margin:0 auto;position:relative;z-index:1}
+.top h1{margin:0;font-size:clamp(32px,7vw,46px);line-height:1.02;font-weight:800}
+.top p{margin:4px 0 12px;color:#cfe6d7;font-size:15px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{background:#0000002e;border-radius:99px;padding:6px 12px;font-size:14px;white-space:nowrap}
+.pill b{font-weight:600}
+.go{min-height:44px;padding:0 20px;border:0;border-radius:12px;background:var(--sig);color:var(--sigInk);font-weight:700;cursor:pointer}
+.go.stop{background:#ffffff;color:#0b1a12}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#9fb3a6;margin-right:6px;vertical-align:1px}
+.on .dot{background:var(--sig);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.tabs{display:flex;gap:6px;margin:16px 0 12px;overflow-x:auto}
+.tabs button{min-height:44px;flex:1;border:1px solid var(--line);background:var(--pan);color:var(--ink);border-radius:12px;font-weight:600;cursor:pointer;white-space:nowrap;padding:0 12px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.msg{border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:15px;background:var(--pan);border:1px solid var(--line)}
+.msg.err{border-color:var(--hot);color:var(--hot)}
+.note{color:var(--mut);font-size:13px;margin:6px 2px 12px}
+</style>
+<header class="top" id="top">
+  <div class="in">
+    <h1>Segnali Over 0.5 PT</h1>
+    <p>Scanner live: 0-0 nel primo tempo, alta pressione, quota giusta.</p>
+    <div class="bar">
+      <button class="go" id="go">Avvia scansione</button>
+      <span class="pill" id="mode"><span class="dot"></span><b>Demo</b></span>
+      <span class="pill">Richieste oggi <b id="req">0</b></span>
+      <span class="pill">Agg. <b id="upd">—</b></span>
+    </div>
+  </div>
+</header>
+
+<style>
+.m{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:10px;position:relative}
+.m.sig{border:2px solid var(--sig);box-shadow:0 0 0 4px #e8ff3a33}
+.lg{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+.row{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:12px;align-items:center;margin-top:6px}
+.min{font-family:"Barlow Condensed";font-weight:800;font-size:26px;background:var(--pitch);color:#fff;border-radius:10px;text-align:center;padding:4px 0}
+.teams{font-weight:600;line-height:1.3}
+.teams span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.odd{text-align:right;white-space:nowrap}
+.odd .num{font-size:28px;font-weight:700;line-height:1}
+.odd small{display:block;font-size:12px;color:var(--mut)}
+.pr{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:10px;align-items:center;margin-top:12px}
+.track{height:14px;border-radius:99px;background:var(--line);overflow:hidden}
+.fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#3fae6a,#e8ff3a 70%,#ff6a45);transition:width .6s}
+.pr .num{font-size:24px;font-weight:800;text-align:right}
+.st{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:14px;color:var(--mut)}
+.st b{color:var(--ink);font-weight:600}
+.flag{position:absolute;top:-11px;right:14px;background:var(--sig);color:var(--sigInk);font:700 13px Barlow;padding:3px 10px;border-radius:99px}
+.empty{text-align:center;padding:36px 16px;color:var(--mut);background:var(--pan);border:1px dashed var(--line);border-radius:16px}
+</style>
+<main class="wrap">
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-t="live">Live</button>
+    <button role="tab" aria-selected="false" data-t="hist">Segnali <span id="nsig"></span></button>
+    <button role="tab" aria-selected="false" data-t="set">Impostazioni</button>
+  </nav>
+  <div id="msg"></div>
+
+  <section id="live">
+    <p class="note" id="summary">Premi «Avvia scansione». In modalità demo i dati sono simulati.</p>
+    <div id="list"></div>
+  </section>
+
+<style>
+.h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 14px;background:var(--pan);border:1px solid var(--line);border-radius:14px;margin-bottom:8px}
+.h .t{font-weight:600}
+.h .d{font-size:13px;color:var(--mut)}
+.es{font-weight:700;white-space:nowrap;align-self:center;padding:4px 10px;border-radius:99px;font-size:14px}
+.es.v{background:#3fae6a;color:#fff}.es.p{background:var(--hot);color:#fff}.es.c{background:var(--line);color:var(--ink)}
+.kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.kpi div{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+.kpi .num{font-size:30px;font-weight:800;line-height:1.1}
+.kpi small{color:var(--mut);font-size:13px}
+.lnk{background:none;border:0;color:var(--hot);text-decoration:underline;cursor:pointer;min-height:44px;padding:0}
+</style>
+  <section id="hist" hidden>
+    <div class="kpi"><div><div class="num" id="kT">0</div><small>Segnali</small></div><div><div class="num" id="kV">0</div><small>Vinti</small></div><div><div class="num" id="kP">—</div><small>% riuscita</small></div></div>
+    <div id="hlist"></div>
+    <button class="lnk" id="clr">Svuota storico</button>
+  </section>
+
+<style>
+form{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:14px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px}
+label small{font-weight:400;color:var(--mut);font-size:13px}
+input,select{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--sig);outline-offset:1px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.chk{display:flex;gap:10px;align-items:center;font-weight:500}
+.chk input{width:22px;min-height:22px}
+.save{min-height:48px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer}
+</style>
+  <section id="set" hidden>
+    <form id="f">
+      <label>Fonte dati
+        <select id="sMode"><option value="demo">Demo (dati simulati)</option><option value="api">API-Football (live reali)</option></select>
+      </label>
+      <label>Chiave API-Football<small>La trovi su dashboard.api-football.com. Resta salvata solo su questo dispositivo.</small>
+        <input id="sKey" type="password" autocomplete="off" placeholder="incolla qui la chiave">
+      </label>
+      <div class="two">
+        <label>Soglia pressione<small>0–100</small><input id="sThr" type="number" min="0" max="100" step="1"></label>
+        <label>Quota minima<small>Over 0.5 PT</small><input id="sOdd" type="number" min="1" max="10" step="0.01"></label>
+      </div>
+      <div class="two">
+        <label>Dal minuto<input id="sFrom" type="number" min="1" max="45"></label>
+        <label>Al minuto<input id="sTo" type="number" min="1" max="45"></label>
+      </div>
+      <div class="two">
+        <label>Aggiorna ogni<small>secondi</small><input id="sEvery" type="number" min="20" max="600"></label>
+        <label>Max partite analizzate<small>per giro, risparmia richieste</small><input id="sMax" type="number" min="1" max="30"></label>
+      </div>
+      <label class="chk"><input id="sNeed" type="checkbox"> Segnala solo se la quota live è disponibile</label>
+      <button class="save" type="submit">Salva impostazioni</button>
+    </form>
+    <p class="note">Indice di pressione = (3 × tiri in porta + 1,5 × tiri in area + tiri totali + corner + 8 × xG) diviso per i minuti giocati, scalato su 100. Con il piano gratuito API-Football hai circa 100 richieste al giorno: ogni giro usa 1 richiesta per l'elenco live, più 1 per le statistiche di ogni partita candidata e 1 per la quota quando l'indice supera la soglia.</p>
+  </section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const DEF={mode:'demo',key:'',thr:60,minOdd:1.6,from:15,to:38,every:60,max:8,needOdd:false};
+let S=Object.assign({},DEF,ls.get('o05_set',{}));
+let sigs=ls.get('o05_sig',[]);
+let rq=ls.get('o05_req',{d:today(),n:0}); if(rq.d!==today()) rq={d:today(),n:0};
+let timer=null,running=false,audio=null,matches=[],demo=null;
+
+function msg(t,err){$('msg').innerHTML=t?`<div class="msg${err?' err':''}">${esc(t)}</div>`:''}
+function fillForm(){$('sMode').value=S.mode;$('sKey').value=S.key;$('sThr').value=S.thr;$('sOdd').value=S.minOdd;$('sFrom').value=S.from;$('sTo').value=S.to;$('sEvery').value=S.every;$('sMax').value=S.max;$('sNeed').checked=S.needOdd}
+function hdr(){$('mode').querySelector('b').textContent=S.mode==='api'?'Live API':'Demo';$('mode').classList.toggle('on',running);$('req').textContent=rq.n;$('go').textContent=running?'Ferma':'Avvia scansione';$('go').classList.toggle('stop',running)}
+
+async function api(path){
+  const r=await fetch('https://v3.football.api-sports.io/'+path,{headers:{'x-apisports-key':S.key}});
+  rq.n++;ls.set('o05_req',rq);hdr();
+  const j=await r.json();
+  const e=j.errors;if(e&&(Array.isArray(e)?e.length:Object.keys(e).length)) throw new Error(Object.values(e).join(' '));
+  return j.response||[];
+}
+const num=v=>parseFloat(String(v??0).replace('%',''))||0;
+function parseStats(resp){
+  const t={shots:0,sog:0,box:0,cor:0,xg:0};
+  for(const team of resp) for(const s of team.statistics||[]){
+    const n=num(s.value);
+    if(s.type==='Total Shots')t.shots+=n;else if(s.type==='Shots on Goal')t.sog+=n;else if(s.type==='Shots insidebox')t.box+=n;else if(s.type==='Corner Kicks')t.cor+=n;else if(s.type==='expected_goals')t.xg+=n;
+  }
+  return t;
+}
+function pressure(t,min){const raw=3*t.sog+1.5*t.box+t.shots+t.cor+8*t.xg;return Math.min(100,Math.round(raw/Math.max(min,1)*50))}
+function parseOdds(resp){
+  const r=resp[0];if(!r)return null;
+  for(const b of r.odds||[]){
+    const n=(b.name||'').toLowerCase();
+    if(!(n.includes('1st half')||n.includes('first half')))continue;
+    if(!(n.includes('over')||n.includes('goals')))continue;
+    for(const v of b.values||[]){
+      if(/over/i.test(v.value)&&(String(v.handicap)==='0.5'||/0\.5/.test(v.value))&&!v.suspended) return num(v.odd);
+    }
+  }
+  return null;
+}
+
+async function scanApi(){
+  if(!S.key){msg('Inserisci la chiave API-Football nelle impostazioni.',true);stop();return}
+  const live=await api('fixtures?live=all');
+  const all=live.map(f=>({id:f.fixture.id,min:f.fixture.status.elapsed||0,st:f.fixture.status.short,h:f.teams.home.name,a:f.teams.away.name,gh:f.goals.home||0,ga:f.goals.away||0,lg:`${f.league.name} · ${f.league.country}`}));
+  settle(all);
+  const c=all.filter(m=>m.st==='1H'&&m.gh+m.ga===0&&m.min>=S.from&&m.min<=S.to).sort((x,y)=>y.min-x.min).slice(0,S.max);
+  for(const m of c){
+    try{m.t=parseStats(await api('fixtures/statistics?fixture='+m.id));m.idx=pressure(m.t,m.min)}catch(e){m.idx=0}
+    m.odd=null;
+    if(m.idx>=S.thr){try{m.odd=parseOdds(await api('odds/live?fixture='+m.id))}catch(e){}}
+  }
+  return {all:all.length,c};
+}
+
+const TEAMS=[['Atalanta','Lecce','Serie A · Italia'],['Feyenoord','Utrecht','Eredivisie · Olanda'],['Brentford','Wolves','Premier League · Inghilterra'],['Sporting CP','Braga','Primeira Liga · Portogallo'],['Freiburg','Mainz','Bundesliga · Germania'],['Rayo Vallecano','Getafe','La Liga · Spagna'],['Lens','Nantes','Ligue 1 · Francia'],['Pisa','Modena','Serie B · Italia'],['Genk','Gent','Pro League · Belgio'],['Molde','Rosenborg','Eliteserien · Norvegia']];
+function demoInit(){demo=TEAMS.map((t,i)=>({id:900+i,h:t[0],a:t[1],lg:t[2],min:6+i*3,st:'1H',gh:0,ga:0,heat:Math.random(),t:{shots:0,sog:0,box:0,cor:0,xg:0}}))}
+function scanDemo(){
+  if(!demo)demoInit();
+  for(const m of demo){
+    if(m.st!=='1H'){if(Math.random()<.15){Object.assign(m,{min:3,st:'1H',gh:0,ga:0,heat:Math.random(),t:{shots:0,sog:0,box:0,cor:0,xg:0}})}continue}
+    m.min+=1;const h=m.heat;
+    if(Math.random()<.25+h*.45){m.t.shots++;if(Math.random()<.55)m.t.box++;if(Math.random()<.4){m.t.sog++;m.t.xg+=.08+Math.random()*.15}}
+    if(Math.random()<.12+h*.25)m.t.cor++;
+    if(Math.random()<.008+h*.03){Math.random()<.5?m.gh++:m.ga++}
+    if(m.min>45)m.st='HT';
+  }
+  settle(demo);
+  const c=demo.filter(m=>m.st==='1H'&&m.gh+m.ga===0&&m.min>=S.from&&m.min<=S.to).map(m=>{const idx=pressure(m.t,m.min);return {...m,t:{...m.t},idx,odd:idx>=S.thr?+(1.35+(m.min/45)*0.9+Math.random()*.15).toFixed(2):null}});
+  return {all:demo.length,c};
+}
+
+function settle(all){
+  let ch=false;
+  for(const s of sigs){
+    if(s.es!=='c')continue;const m=all.find(x=>x.id===s.id);if(!m)continue;
+    if(m.gh+m.ga>0&&(m.st==='1H'||m.st==='HT')){s.es='v';ch=true}
+    else if(m.st==='HT'&&m.gh+m.ga===0){s.es='p';ch=true}
+    else if(m.st==='2H'){s.es='?';ch=true}
+  }
+  if(ch){ls.set('o05_sig',sigs);renderHist()}
+}
+function isSig(m){return m.idx>=S.thr&&(m.odd==null?!S.needOdd:m.odd>=S.minOdd)}
+function alertSig(m){
+  try{if(audio){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=880;g.gain.setValueAtTime(.25,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.6);o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.6)}}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+  try{if(window.Notification&&Notification.permission==='granted')new Notification('Segnale Over 0.5 PT',{body:`${m.h} - ${m.a} · ${m.min}' · pressione ${m.idx}${m.odd?' · quota '+m.odd:''}`})}catch(e){}
+}
+
+async function tick(){
+  try{
+    const r=S.mode==='api'?await scanApi():scanDemo();if(!r)return;
+    matches=r.c.sort((x,y)=>y.idx-x.idx);
+    for(const m of matches){if(isSig(m)&&!sigs.some(s=>s.id===m.id&&s.d===today())){sigs.unshift({id:m.id,d:today(),ts:Date.now(),h:m.h,a:m.a,lg:m.lg,min:m.min,idx:m.idx,odd:m.odd,es:'c'});ls.set('o05_sig',sigs.slice(0,300));alertSig(m);renderHist()}}
+    msg('');$('summary').textContent=`${r.all} partite live · ${matches.length} sullo 0-0 tra il ${S.from}' e il ${S.to}'${S.mode==='demo'?' · dati simulati':''}`;
+    $('upd').textContent=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    renderLive();
+  }catch(e){msg('Errore: '+(e.message||e)+(e instanceof TypeError?' — il browser ha bloccato la richiesta: apri l\'app da un link (es. GitHub Pages) invece che in anteprima.':''),true)}
+}
+
+function renderLive(){
+  if(!matches.length){$('list').innerHTML=`<div class="empty">Nessuna partita sullo 0-0 nella finestra ${S.from}'–${S.to}' in questo momento.</div>`;return}
+  $('list').innerHTML=matches.map(m=>{const sg=isSig(m),t=m.t||{};return `<article class="m${sg?' sig':''}">${sg?'<span class="flag">SEGNALE</span>':''}
+    <div class="lg"><span>${esc(m.lg)}</span><span>0 - 0</span></div>
+    <div class="row"><div class="min">${esc(m.min)}'</div><div class="teams"><span>${esc(m.h)}</span><span>${esc(m.a)}</span></div>
+    <div class="odd"><div class="num">${m.odd?esc(m.odd.toFixed(2)):'—'}</div><small>quota O0.5 PT</small></div></div>
+    <div class="pr"><div class="track"><div class="fill" style="width:${+m.idx||0}%"></div></div><div class="num">${+m.idx||0}</div></div>
+    <div class="st"><span>Tiri <b>${+t.shots||0}</b></span><span>In porta <b>${+t.sog||0}</b></span><span>In area <b>${+t.box||0}</b></span><span>Corner <b>${+t.cor||0}</b></span><span>xG <b>${(+t.xg||0).toFixed(2)}</b></span></div></article>`}).join('');
+}
+function renderHist(){
+  const done=sigs.filter(s=>s.es==='v'||s.es==='p'),v=done.filter(s=>s.es==='v').length;
+  $('kT').textContent=sigs.length;$('kV').textContent=v;$('kP').textContent=done.length?Math.round(v/done.length*100)+'%':'—';
+  $('nsig').textContent=sigs.length?`(${sigs.length})`:'';
+  const L={v:['v','Vinto'],p:['p','Perso'],c:['c','In corso'],'?':['c','Da verificare']};
+  $('hlist').innerHTML=sigs.length?sigs.map(s=>{const e=L[s.es]||L.c;return `<div class="h"><div><div class="t">${esc(s.h)} - ${esc(s.a)}</div><div class="d">${esc(new Date(s.ts).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))} · ${esc(s.min)}' · pressione ${+s.idx||0}${s.odd?' · quota '+esc(s.odd):''}</div></div><span class="es ${e[0]}">${e[1]}</span></div>`}).join(''):'<div class="empty">Ancora nessun segnale.</div>';
+}
+
+function start(){
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}
+  running=true;hdr();tick();timer=setInterval(tick,(S.mode==='demo'?4:Math.max(20,S.every))*1000);
+}
+function stop(){running=false;clearInterval(timer);hdr()}
+$('go').addEventListener('click',()=>running?stop():start());
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));['live','hist','set'].forEach(id=>$(id).hidden=id!==b.dataset.t)}));
+$('f').addEventListener('submit',e=>{e.preventDefault();
+  S={mode:$('sMode').value,key:$('sKey').value.trim(),thr:+$('sThr').value||60,minOdd:+$('sOdd').value||1.6,from:+$('sFrom').value||15,to:+$('sTo').value||38,every:+$('sEvery').value||60,max:+$('sMax').value||8,needOdd:$('sNeed').checked};
+  ls.set('o05_set',S);msg('Impostazioni salvate.');if(running){stop();start()}hdr();});
+$('clr').addEventListener('click',()=>{if($('clr').dataset.ok){sigs=[];ls.set('o05_sig',sigs);renderHist();$('clr').textContent='Svuota storico';delete $('clr').dataset.ok}else{$('clr').dataset.ok=1;$('clr').textContent='Tocca di nuovo per confermare'}});
+fillForm();hdr();renderHist();
+}
+</script>
+</body>
+</html>
