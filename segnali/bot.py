@@ -121,6 +121,11 @@ def main():
     fine = time.time() + DURATA * 60
     if not TOKEN.strip(): print("ERRORE: manca il secret TG_TOKEN"); raise SystemExit(1)
     if not CHAT.strip(): print("ERRORE: manca il secret TG_CHAT"); raise SystemExit(1)
+    try:
+        me = json.load(urllib.request.urlopen(f"https://api.telegram.org/bot{TOKEN.strip()}/getMe", timeout=20))
+        print(f"BOT TELEGRAM: @{me['result']['username']}  ->  https://t.me/{me['result']['username']}", flush=True)
+    except Exception as e:
+        print("Nome bot non leggibile:", e, flush=True)
     if not KEY.strip():
         print("ERRORE: manca il secret API_KEY")
         tg("🔴 Scanner Over 0.5 PT fermo: manca la chiave API-Football.\n"
