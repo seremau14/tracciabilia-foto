@@ -19,14 +19,14 @@ jobs:
     timeout-minutes: 240
     concurrency: scanner
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python segnali/bot.py
         env:
           PYTHONUNBUFFERED: "1"
-          API_KEY: ${{ secrets.API_KEY }}
+          API_KEY: ${{ secrets.API_KEY || secrets.API_FOOTBALL_KEY || secrets.APIFOOTBALL_KEY || secrets.API_FOOTBALL }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           SOLO_REPORT: ${{ github.event.inputs.solo_report || 'no' }}

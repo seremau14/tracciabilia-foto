@@ -119,9 +119,13 @@ def report():
 def main():
     inviati, attesa = set(), {}
     fine = time.time() + DURATA * 60
-    if not KEY.strip(): print("ERRORE: manca il secret API_KEY"); raise SystemExit(1)
     if not TOKEN.strip(): print("ERRORE: manca il secret TG_TOKEN"); raise SystemExit(1)
     if not CHAT.strip(): print("ERRORE: manca il secret TG_CHAT"); raise SystemExit(1)
+    if not KEY.strip():
+        print("ERRORE: manca il secret API_KEY")
+        tg("🔴 Scanner Over 0.5 PT fermo: manca la chiave API-Football.\n"
+           "Su GitHub vai in Settings → Secrets and variables → Actions e crea il secret <b>API_KEY</b> con la tua chiave.")
+        raise SystemExit(1)
     tg(f"🟢 Scanner Over 0.5 PT avviato per {DURATA} minuti (soglia {THR:g}, quota min {MIN_ODD:g}).", obbligatorio=True)
     print("Messaggio di avvio inviato su Telegram.", flush=True)
     while time.time() < fine:
